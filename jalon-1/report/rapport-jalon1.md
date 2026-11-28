@@ -1,178 +1,238 @@
 # Jalon 1 | Cluster et analyses batch
 
-Écosystème Big Data 2 - EMSI - 2026/2027
-**Binôme : noms à renseigner.** Exécution vérifiée le 6 novembre 2026 (UTC).
+Écosystème Big Data 2 - EMSI - Année universitaire 2026/2027
+
+Binôme
+Mohamed Ait kajate et Yasser El Yemni
+
+Parties 1, 2 et 3 - Échéance du 29 novembre 2026. Rapport actualisé le 28 novembre 2026 à partir des résultats enregistrés le 14 novembre 2026 (UTC).
 
 ## Partie 1 - Déploiement et positionnement
 
-Docker Compose déploie Kafka en KRaft, un Spark Master, deux Workers, MinIO et Jupyter. Un History Server conserve les interfaces des applications terminées. Spark 3.5.6, Scala 2.12 et Python 3.8.10 sont identiques côté Driver et Executors ; Hadoop 3.3.4 fournit le connecteur S3A. MinIO est reconstruit depuis son tag officiel documenté dans le README.
+Docker Compose déploie Kafka en mode KRaft, Spark Master et deux Workers, MinIO et Jupyter. Le History Server permet de consulter les applications terminées. La SparkSession se connecte à spark://spark-master:7077.
 
-| Élément | Rôle dans ce déploiement |
+| Composant | Rôle dans ce déploiement |
 | --- | --- |
-| Driver | Programme Python lancé dans Jupyter ; construit le plan et coordonne les tâches. |
-| SparkContext | Point de connexion de l’application au cluster ; porte les RDD et la planification. |
-| Cluster Manager | Le Master standalone alloue les ressources ; les deux Workers lancent les Executors. |
-| Executors | Processus propres à chaque application ; exécutent les tâches, échangent les partitions et stockent les données persistées. |
+| Driver | Programme lancé dans Jupyter, construit les plans et coordonne les tâches. |
+| SparkContext | Connexion au cluster, point d'entrée des RDD et planification des jobs. |
+| Cluster Manager | Le Master standalone alloue les ressources. Les Workers lancent les Executors. |
+| Executors | Exécutent les tâches sur les partitions, les échanges et le stockage des données persistées. |
 
-**Deux limites de MapReduce.** (1) Les chaînes de jobs matérialisent souvent leurs intermédiaires sur disque : Spark permet leur réutilisation en mémoire, utile pour les analyses successives et les algorithmes de graphe. (2) Le modèle batch et les coûts de lancement conviennent mal aux indicateurs quasi temps réel : Structured Streaming fournira les micro-batches Kafka du jalon 2. Spark conserve néanmoins des E/S et des shuffles ; la mémoire ne supprime pas tous les coûts.
+Les chaînes MapReduce matérialisent souvent leurs intermédiaires sur disque. Spark permet leur réutilisation en mémoire pour les analyses successives. Les coûts de lancement des jobs batch limitent aussi les actualisations fréquentes. Structured Streaming prolongera les analyses batch avec des micro-batches au jalon 2.
 
-**Preuves :** 2 Workers actifs, 4 cœurs annoncés, topic orders à 3 partitions et bucket lake. La session Jalon1-Partie1-Cluster utilise spark://spark-master:7077. La somme distribuée 0..999 vaut 499500. sc.defaultParallelism=4 désigne les partitions par défaut, pas une mesure matérielle.
+| Contrôle enregistré | Résultat |
+| --- | --- |
+| Spark / Scala / Python | 3.5.6 / 2.12 / 3.8.10 |
+| Workers actifs / cœurs | 2 / 4 |
+| Application / parallélisme | Jalon1-Partie1-Cluster / 4 |
+| Test distribué | Somme de 0 à 999 = 499500 |
+| Kafka / MinIO | Topic orders, 3 partitions / bucket lake |
 
-Figure 1 - Capture fournie : deux Workers ALIVE, quatre cœurs disponibles et applications terminées.
-
-![Figure 1 - Capture fournie : deux Workers ALIVE, quatre cœurs disponibles et applications terminées.](../evidence/01-spark-master.png)
-
-Référence : documentation Apache Spark 3.5.6, Cluster Mode Overview (lien dans le README).
+defaultParallelism désigne le nombre de partitions par défaut. Les ressources matérielles sont contrôlées séparément. Sources enregistrées dans results/part1_cluster.json et results/spark_master.json.
 
 
 ---
 
-# Partie 2 | Analyse en RDD
+# Partie 2 | Analyse RDD
 
-## Données et sémantique des indicateurs
+## Source et adaptation des données
 
-Le générateur de remplacement, autorisé par l’utilisateur, produit 50 000 événements et 200 restaurants (graine 2026). Ce ne sont pas les fichiers officiels du cours. Il injecte 1 000 doublons exacts et 2480 événements originaux retardés, soit 5,06 %, avec un retard maximal de 15 minutes. Les fichiers sont copiés sous lake/bronze/history/ et lake/bronze/reference/.
+DoorDash ETA Prediction, version 1, contient 197 428 livraisons. Le manifeste documente l'exclusion de 10 lignes et la sélection de 200 restaurants et 24 500 commandes. Deux états observés par commande produisent 49 000 événements. L'adaptateur ajoute 1 000 doublons et retarde 2 450 événements originaux de 15 minutes au maximum, avec une graine de 2026.
 
-Le filtre conserve uniquement DELIVERED. Les montants sont additionnés en centimes entiers ; le panier moyen résulte du couple (somme, nombre) agrégé par reduceByKey. Les doublons restent présents dans les parties 2/3 pour respecter la progression vers le dédoublonnage de la partie 5. Les chiffres ci-dessous sont donc des **indicateurs événementiels**.
+Les montants sont conservés en USD dans amount_usd. city contient des marchés anonymisés Market-1 à Market-6. distance_km et les coordonnées restent nulles. Clients et livreurs sont simulés. Ces adaptations au schéma de l'énoncé sont documentées dans DATASET.md et doivent être présentées à l'enseignant.
 
-| Ville | CA (MAD) | Livraisons | Panier moyen (MAD) |
+## Chiffre d'affaires et panier moyen par marché
+
+sc.textFile charge les JSONL, map applique json.loads et filter conserve DELIVERED. Le chiffre d'affaires additionne des centimes entiers. Le panier moyen agrège un couple (somme, nombre) avec reduceByKey. Les doublons restent inclus dans les parties 2 et 3.
+
+| Marché | CA (USD) | Livraisons | Panier (USD) |
 | --- | --- | --- | --- |
-| Casablanca | 560 360,22 | 2997 | 186,97 |
-| Fes | 577 256,65 | 3100 | 186,21 |
-| Marrakech | 580 136,75 | 3106 | 186,78 |
-| Rabat | 572 186,57 | 3064 | 186,74 |
-| Tanger | 562 751,73 | 2992 | 188,09 |
+| Market-1 | 52 758,36 | 1667 | 31,65 |
+| Market-2 | 314 594,75 | 12284 | 25,61 |
+| Market-3 | 7 224,68 | 235 | 30,74 |
+| Market-4 | 290 566,48 | 9780 | 29,71 |
+| Market-5 | 9 246,22 | 389 | 23,77 |
+| Market-6 | 14 561,81 | 649 | 22,44 |
 
-**Total :** 15 259 événements DELIVERED, soit 2 852 691,92 MAD.
+Total de 25004 événements DELIVERED pour 688 952,30 USD.
 
-## Top 5 des restaurants
-
-| Restaurant | Événements livrés |
+| Top 5 des restaurants | Événements DELIVERED |
 | --- | --- |
-| R-032 | 101 |
-| R-070 | 97 |
-| R-059 | 95 |
-| R-187 | 95 |
-| R-097 | 94 |
+| DD-2-6865 | 387 |
+| DD-2-314 | 381 |
+| DD-2-1311 | 359 |
+| DD-2-1686 | 331 |
+| DD-2-6074 | 319 |
 
-takeOrdered trie par nombre décroissant puis identifiant croissant pour départager les ex aequo de façon reproductible.
+takeOrdered classe les restaurants par effectif décroissant, puis par identifiant croissant pour départager les ex aequo.
+
+
+---
+
+# RDD | Dépendances et exécution
 
 ## Transformations, actions et tolérance aux pannes
 
-**Transformations différées :** textFile définit la source, puis map(json.loads), filter, map et reduceByKey construisent le lineage. **Actions :** collect, count et takeOrdered déclenchent les jobs. toDebugString décrit les dépendances sans calculer les résultats.
-
-reduceByKey regroupe les mêmes villes entre partitions : la redistribution provoque un shuffle. Une combinaison locale réduit les données transférées avant l’agrégation finale. Le lineage mémorise la suite des transformations ; une partition perdue peut être recalculée depuis ses dépendances, tant que les sources sont encore accessibles. Ce mécanisme ne rend pas le Master unique hautement disponible.
-
 ```text
-textFile -> map(parse JSON) -> filter(DELIVERED)
+textFile -> map(json.loads) -> filter(DELIVERED)
          -> map(city, (centimes, 1))
          -> reduceByKey(somme des couples) -> collect
 ```
 
+map, filter et reduceByKey sont des transformations différées. collect, count et takeOrdered déclenchent les jobs. toDebugString expose le lineage dans results/part2_lineage.txt.
+
+reduceByKey regroupe les valeurs d'une même clé entre partitions et provoque un shuffle. Une combinaison locale réduit le volume transféré. Les dépendances conservées dans le lineage permettent de recalculer une partition perdue depuis les sources encore accessibles.
+
+## Stages relevés dans les traces Spark
+
+| Application | Identifiant | Jobs | Stages terminés |
+| --- | --- | --- | --- |
+| part1 | app-20261114105747-0000 | 1 | 1 |
+| part2 | app-20261114105804-0001 | 5 | 8 |
+| part3 | app-20261114105828-0002 | 75 | 79 |
+
+Le premier job RDD a deux stages. Le stage 0 lit les données et prépare le shuffle avec quatre tâches. Le stage 1 lit les partitions redistribuées et termine l'agrégation avec quatre tâches. Les cinq jobs de la partie 2 totalisent huit tentatives de stages terminées.
+
+| Stage RDD | Dépendances | Tâches | Durée (ms) |
+| --- | --- | --- | --- |
+| 0 | Source | 4 | 6428 |
+| 1 | 0 | 4 | 719 |
+| 2 | Source | 4 | 711 |
+| 3 | 2 | 4 | 251 |
+| 4 | Source | 4 | 591 |
+| 5 | 4 | 4 | 161 |
+| 6 | Source | 4 | 343 |
+| 7 | Source | 4 | 481 |
+
+Ces tableaux sont issus de results/execution_metrics.json. Le schéma ci-dessus décrit les transformations du code. Les captures Spark UI présentes dans evidence/ datent du 6 novembre et concernent les anciennes données synthétiques. Les captures DAG et stages correspondant aux applications du 14 novembre restent à joindre.
+
 
 ---
 
-# Plans et exécution distribuée
+# Partie 3 | DataFrames et SQL
 
-## DAG RDD réellement observé
+## Schémas, jointure et stockage
 
-Figure 2 - Capture fournie du Job 0 RDD : deux stages et quatre tâches par stage.
+orders_history.jsonl et restaurants.json sont lus avec StructType explicite et mode FAILFAST. Les identifiants sont StringType, amount_usd est DecimalType(12,2), items_count IntegerType, distance_km DoubleType et event_time TimestampType. Le référentiel contient identifiant, nom, marché, catégorie et coordonnées. Les schémas complets figurent dans src/common.py.
 
-![Figure 2 - Capture fournie du Job 0 RDD : deux stages et quatre tâches par stage.](../evidence/04-rdd-dag.png)
+L'API DataFrame utilise groupBy et sum sur DELIVERED. Une vue temporaire permet de refaire le calcul en SQL. Les montants par marché sont identiques aux résultats RDD de la page 2, au centime près.
 
-Le job 0 comporte 2 stages : lecture/transformations et écriture du shuffle, puis agrégation/collecte. L’interface indique 858 octets écrits et relus par le shuffle. Le script de la partie 2 totalise 5 jobs et 8 stages terminés : CA, panier moyen, top 5 et deux comptages. Ces nombres proviennent des journaux, pas d’une estimation.
+```text
+SELECT city, SUM(amount_usd) AS revenue_usd
+FROM orders WHERE status = 'DELIVERED' GROUP BY city
+```
 
-## DAG du premier job DataFrame
+La jointure sur restaurant_id utilise 200 restaurants distincts. Les contrôles vérifient 50000 lignes en entrée, 50000 après jointure et 50000 relues en Parquet. Les champs obligatoires et les valeurs métier sont contrôlés avant écriture.
 
-Figure 3 - Capture fournie du Job 0 DataFrame : Scan json, WholeStageCodegen et Exchange.
+Le résultat nettoyé est écrit en Parquet Snappy sous s3a://lake/silver/orders_history/, partitionné par city. L'inventaire enregistré contient les six partitions Market-1 à Market-6 et un marqueur _SUCCESS.
 
-![Figure 3 - Capture fournie du Job 0 DataFrame : Scan json, WholeStageCodegen et Exchange.](../evidence/05-dataframe-dag.png)
+## Lecture de explain(True)
 
-Ce job comporte un stage et trois tâches, avec 1 042 octets écrits dans le shuffle. Ce nombre décrit le job affiché, pas toute la requête SQL. Le lien Associated SQL Query mène au plan complet, présenté en page 6. AQE peut réutiliser un stage déjà calculé : « skipped » ne signifie pas « failed ».
+```text
+Parsed Logical Plan : Join UsingJoin(Inner, [restaurant_id])
+Analyzed Logical Plan : resolution des colonnes et des types
+Optimized Logical Plan : projections et filtres isnotnull
+Physical Plan : BroadcastHashJoin [...], Inner, BuildRight
+               +- BroadcastExchange
+                  +- FileScan json [restaurants...]
+```
 
-Applications documentées par ces captures : app-20261106120843-0008 (RDD) et app-20261106120913-0009 (DataFrames/SQL).
+Catalyst résout les types, simplifie les projections et applique les filtres sur les clés. Le plan physique diffuse le petit référentiel avec BroadcastHashJoin. broadcast est explicitement demandé dans le script et justifié par les 200 lignes du référentiel. La sortie intégrale est conservée dans results/part3_explain_join.txt.
+
+## UDF et expression native
+
+distance_band retourne court en dessous de 2 km, moyen de 2 à 5 km inclus et long au-delà de 5 km. Une distance nulle conserve null. Les cas null, 1,99, 2, 5 et 5,01 km sont testés pour les deux versions. Les 50 000 distances du jeu principal sont inconnues. Le benchmark reflète donc principalement le traitement des valeurs nulles.
+
+when/otherwise évite les échanges Python/JVM et reste visible par Catalyst. L'agrégation sur la bande calculée force son évaluation pendant la mesure.
 
 
 ---
 
-# Partie 3 | SQL, jointures et Parquet
+# SQL | CA par catégorie et marché
 
-## Schémas explicites et qualité
+Après jointure au référentiel, le filtre DELIVERED et l'agrégation par city et category produisent les 79 groupes ci-dessous. Montants exprimés en USD et doublons conservés.
 
-Les JSON sont lus avec StructType et mode FAILFAST, sans inférence. Les identifiants, ville et statut sont StringType ; amount_mad est DecimalType(12,2), items_count IntegerType, distance_km DoubleType et event_time TimestampType en UTC. Le référentiel déclare identifiant, nom, ville, catégorie, latitude et longitude. Les schémas complets sont dans src/common.py.
-
-Le contrôle du référentiel vérifie 200 identifiants distincts, aucune commande orpheline, aucune multiplication de lignes et la cohérence des villes après jointure. Silver écarte les valeurs requises manquantes et les valeurs métier invalides, ajoute distance_band et conserve les doublons. Toutes les lignes synthétiques satisfont ces règles : **50 000 en entrée, 50 000 jointes et 50 000 relues en Parquet**.
-
-## CA par catégorie et par ville (MAD)
-
-| Ville | burger | marocain | pizza | sushi | tacos |
+| Marché | Catégorie | CA USD | Marché | Catégorie | CA USD |
 | --- | --- | --- | --- | --- | --- |
-| Casablanca | 112 716,08 | 116 921,72 | 114 729,30 | 100 013,67 | 115 979,45 |
-| Fes | 115 291,72 | 117 729,42 | 121 641,97 | 118 309,95 | 104 283,59 |
-| Marrakech | 120 508,70 | 117 279,99 | 107 086,31 | 111 384,25 | 123 877,50 |
-| Rabat | 115 266,10 | 111 478,93 | 114 593,88 | 112 516,83 | 118 330,83 |
-| Tanger | 108 976,15 | 113 124,63 | 117 143,42 | 107 363,02 | 116 144,51 |
+| M1 | american | 13 427,18 | M4 | NA | 2 174,66 |
+| M1 | barbecue | 2 247,00 | M4 | alcohol | 2 640,33 |
+| M1 | breakfast | 2 347,56 | M4 | american | 7 251,35 |
+| M1 | burger | 2 708,12 | M4 | asian | 3 112,28 |
+| M1 | chinese | 4 040,50 | M4 | bubble-tea | 2 499,25 |
+| M1 | italian | 2 809,86 | M4 | burger | 19 227,91 |
+| M1 | mediterranean | 4 974,78 | M4 | catering | 7 768,99 |
+| M1 | pizza | 17 510,74 | M4 | chinese | 18 118,21 |
+| M1 | sandwich | 503,20 | M4 | dessert | 23 539,12 |
+| M1 | thai | 2 189,42 | M4 | dim-sum | 7 483,75 |
+| M2 | alcohol | 2 701,06 | M4 | greek | 9 621,21 |
+| M2 | american | 38 526,11 | M4 | hawaiian | 1 557,42 |
+| M2 | asian | 3 684,62 | M4 | indian | 15 624,31 |
+| M2 | barbecue | 11 190,24 | M4 | italian | 4 407,61 |
+| M2 | breakfast | 5 042,25 | M4 | japanese | 10 809,51 |
+| M2 | burger | 24 792,11 | M4 | korean | 3 626,33 |
+| M2 | cafe | 1 211,86 | M4 | mediterranean | 16 945,75 |
+| M2 | chinese | 6 438,59 | M4 | mexican | 16 682,12 |
+| M2 | dessert | 28 666,91 | M4 | middle-eastern | 3 459,90 |
+| M2 | greek | 17 339,85 | M4 | nepalese | 3 458,57 |
+| M2 | hawaiian | 2 943,23 | M4 | other | 12 832,95 |
+| M2 | indian | 8 044,14 | M4 | pasta | 4 906,74 |
+| M2 | italian | 14 863,39 | M4 | pizza | 22 827,98 |
+| M2 | japanese | 2 684,78 | M4 | salad | 17 179,53 |
+| M2 | korean | 3 347,83 | M4 | sandwich | 2 637,15 |
+| M2 | mediterranean | 1 751,94 | M4 | seafood | 8 919,89 |
+| M2 | mexican | 45 080,53 | M4 | sushi | 7 907,05 |
+| M2 | middle-eastern | 2 408,36 | M4 | thai | 17 878,81 |
+| M2 | other | 4 093,00 | M4 | vietnamese | 15 467,80 |
+| M2 | pasta | 3 099,70 | M5 | chinese | 4 020,23 |
+| M2 | pizza | 27 505,56 | M5 | indian | 4 116,23 |
+| M2 | salad | 1 503,97 | M5 | vietnamese | 1 109,76 |
+| M2 | sandwich | 14 081,46 | M6 | american | 2 228,38 |
+| M2 | seafood | 6 176,94 | M6 | dessert | 1 660,37 |
+| M2 | steak | 7 084,72 | M6 | greek | 1 392,34 |
+| M2 | sushi | 13 513,00 | M6 | mexican | 2 893,97 |
+| M2 | thai | 10 923,95 | M6 | other | 1 185,64 |
+| M2 | vietnamese | 5 894,65 | M6 | pizza | 3 061,78 |
+| M3 | pizza | 4 092,86 | M6 | sandwich | 2 139,33 |
+| M3 | salad | 3 131,82 |  |  |  |
 
-Le CA est recalculé avec groupBy/agg puis avec createOrReplaceTempView et spark.sql. Les deux résultats sont exactement égaux aux RDD et au contrôle indépendant Python, au centime près.
-
-## Stockage Silver partitionné
-
-Chemin : s3a://lake/silver/orders_history/. Format Parquet compressé Snappy, partitionnement city. Une relecture vérifie le nombre de lignes, les cinq villes et le CA. Une relance remplace uniquement cette sortie batch du projet ; les entrées Bronze et les autres conteneurs sont conservés.
-
-Figure 4 - Cinq partitions city=... et marqueur _SUCCESS. Capture MinIO de l’exécution initiale conservée ; mêmes données synthétiques.
-
-![Figure 4 - Cinq partitions city=... et marqueur _SUCCESS. Capture MinIO de l’exécution initiale conservée ; mêmes données synthétiques.](../evidence/06-minio-partitions.jpg)
-
-
----
-
-# Mesures, comparaison et validation
-
-## Protocole et temps observés
-
-Mesures sur le même JSON dans MinIO, quatre cœurs d’Executors, sans cache() explicite. Une chauffe précède trois actions chronométrées ; l’ordre est décalé entre répétitions. Les caches système/JVM/S3 peuvent rester chauds. Les coûts initiaux de démarrage ne sont pas confondus avec ces mesures. Le faible volume et le cluster local ne permettent pas une extrapolation industrielle.
-
-| Calcul | 3 mesures (secondes) | Médiane (s) |
-| --- | --- | --- |
-| RDD | 0.691 / 0.601 / 0.596 | 0.601 |
-| DataFrame | 0.524 / 0.556 / 0.347 | 0.524 |
-| SQL | 0.527 / 0.428 / 0.346 | 0.428 |
-| UDF | 0.610 / 0.535 / 0.498 | 0.535 |
-| Native | 0.500 / 0.487 / 0.450 | 0.487 |
-
-Pour cette exécution (app-20261106120913-0009), l’ordre des médianes croissantes est : SQL, DataFrame, RDD. DataFrame et SQL partagent le moteur Spark SQL ; ce classement local ne garantit pas un ordre universel. La première action (RDD : 9.990 s ; DataFrame : 15.209 s) inclut des coûts initiaux différents et ne constitue pas une comparaison équitable des API.
-
-## RDD, DataFrame et Dataset
-
-| API | Typage et optimisation | Utilisation ici |
-| --- | --- | --- |
-| RDD | Objets Python dynamiques ; contrôle explicite des transformations ; pas d’optimisation relationnelle Catalyst. | Parsing, filter, reduceByKey et lineage. |
-| DataFrame / SQL | Colonnes avec schéma ; Catalyst optimise le plan. Tungsten et génération de code optimisent l’exécution JVM. | Jointures, agrégations, Parquet ; mesures ci-dessus. |
-| Dataset[T] | API typée Scala/Java avec encodeurs, utilisant le moteur SQL ; API Dataset typée absente de PySpark. | Comparaison théorique : aucun temps Dataset inventé. |
-
-## UDF Python et expression native
-
-Règles vérifiées : court si distance &lt; 2 km ; moyen de 2 à 5 km inclus ; long au-delà de 5 km ; null reste null. Tests sur null, 1,99, 2, 5 et 5,01 km. Les deux méthodes donnent 6 480 courts, 10 695 moyens et 32 825 longs. La version native évite les échanges Python/JVM et reste visible par l’optimiseur. Le test agrège réellement la colonne produite : un simple count() pourrait la supprimer du plan.
-
-## Validation et limites du jalon
-
-**PASS :** montants exacts, paniers moyens, top 5, CA par catégorie, classes de distance, intégrité du référentiel et relecture Parquet. Les scripts/notebook et captures accompagnent ce rapport. L’exécution complète de la partie 3 comprend 72 jobs et 76 stages terminés, mesures et contrôles inclus. Aucune mesure de panne n’est revendiquée au jalon 1. Kafka streaming, Gold, Delta Lake et graphes restent au jalon 2.
-
-Références : cahier des charges fourni, sections 3.1 à 3.3 ; documentation Apache Spark 3.5.6 (RDD Programming Guide, Cluster Mode Overview, Spark SQL Guide et Cloud Integration). Liens et versions détaillés dans README.md. Les captures proviennent du cluster exécuté le 06/11/2026.
+M1 à M6 désignent Market-1 à Market-6. Source complète dans results/part3_sql.json, clé revenue_by_category.
 
 
 ---
 
-# Historique et plan SQL complet
+# Mesures et reproductibilité
 
-Les captures fournies montrent la dernière série terminée : parties 1, 2 et 3 aux identifiants se terminant par 0007, 0008 et 0009. Le plan ci-dessous concerne le chiffre d’affaires par ville ; la jointure avec les restaurants est documentée séparément par explain(True).
+## Comparaison sur la même entrée JSON
 
-![Figure 5 - Plan SQL complet fourni](../evidence/07-sql-plan.png)
+| Calcul | Trois mesures (secondes) | Médiane (s) |
+| --- | --- | --- |
+| RDD | 0.922 / 0.972 / 0.646 | 0.922 |
+| DataFrame | 1.059 / 0.575 / 0.399 | 0.575 |
+| SQL | 0.759 / 0.472 / 1.322 | 0.759 |
+| UDF | 0.893 / 0.868 / 0.605 | 0.868 |
+| Native | 0.592 / 0.882 / 0.530 | 0.592 |
 
-![Figure 6 - History Server fourni](../evidence/03-spark-history.png)
+Protocole enregistré avec quatre cœurs d'Executors, une chauffe puis trois actions chronométrées, ordre décalé entre répétitions et aucun cache() explicite. Les caches système, JVM et S3 peuvent rester chauds. Le volume local et les distances nulles limitent la portée de la comparaison. Les premières actions incluent des coûts de démarrage distincts.
 
-Le plan du CA suit : Scan JSON / Filter -> HashAggregate partiel -> Exchange -> AQEShuffleRead -> HashAggregate final (5 villes). WholeStageCodegen regroupe les opérateurs dans du code JVM généré.
+| API | Typage et optimisation |
+| --- | --- |
+| RDD | Objets Python dynamiques, transformations explicites et absence d'optimisation relationnelle Catalyst. |
+| DataFrame / SQL | Colonnes avec schéma, optimisation Catalyst, exécution JVM et optimisations Tungsten avec génération de code. |
+| Dataset[T] | API typée Scala/Java avec encodeurs et moteur SQL. Comparaison théorique, cette API typée est absente de PySpark. |
 
-La capture SQL fournie est de faible résolution (192 x 716 pixels) ; les petites métriques peuvent nécessiter la consultation de Spark History.
+## Lancement et validation
 
-Pour la jointure, Parsed/Analyzed résout les colonnes et types ; Optimized fusionne les projections et ajoute isnotnull ; Physical utilise BroadcastHashJoin, BuildRight et BroadcastExchange. Voir results/part3_explain_join.txt pour la sortie complète.
+```text
+# Depuis la racine du depot, Docker Desktop demarre
+.\jalon-1\run.ps1 -Build
+```
+
+Le script prépare les données, démarre les services et exécute les parties 1 à 3, la validation et la collecte des preuves. Un accès réseau est nécessaire lors de la première préparation du dataset et de la construction des images. Les versions sont enregistrées dans results/versions.json.
+
+La validation indépendante Python porte sur les montants, paniers moyens, top 5, catégories, intégrité du référentiel et classes de distance. Les assertions Spark vérifient aussi la relecture Parquet. Le statut enregistré est PASS. Ce rapport reprend cette exécution sauvegardée du 14 novembre.
+
+## Preuves d'interface à compléter
+
+Docker est arrêté lors de l'actualisation du rapport. Les captures du 6 novembre conservées dans evidence/ montrent l'ancien jeu synthétique. Pour finaliser le rendu DoorDash, joindre les captures actuelles du Master avec deux Workers, du bucket lake, des DAG et stages des parties 2 et 3 et des six partitions Parquet. Les traces JSON et le plan explain fournis permettent de consulter les résultats enregistrés.
+
+Références du dépôt dans DATASET.md et results/. Source déclarée par le manifeste, DoorDash ETA Prediction v1 sur Kaggle, dharun4772/doordash-eta-prediction. Documentation Apache Spark 3.5.6, Cluster Mode Overview, RDD Programming Guide et Spark SQL Guide. Cahier des charges du projet, sections 3.1 à 3.3.
