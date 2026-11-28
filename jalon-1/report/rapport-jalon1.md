@@ -104,7 +104,7 @@ Le premier job RDD a deux stages. Le stage 0 lit les données et prépare le shu
 | 6 | Source | 4 | 343 |
 | 7 | Source | 4 | 481 |
 
-Ces tableaux sont issus de results/execution_metrics.json. Le schéma ci-dessus décrit les transformations du code. Les captures Spark UI présentes dans evidence/ datent du 6 novembre et concernent les anciennes données synthétiques. Les captures DAG et stages correspondant aux applications du 14 novembre restent à joindre.
+Ces tableaux sont issus de results/execution_metrics.json. Le schéma ci-dessus décrit les transformations du code. Les captures DAG et stages ont été réalisées le 28 novembre dans le History Server, sur les applications DoorDash du 14 novembre. Elles figurent dans les pages de preuves et dans evidence/.
 
 
 ---
@@ -231,8 +231,55 @@ Le script prépare les données, démarre les services et exécute les parties 1
 
 La validation indépendante Python porte sur les montants, paniers moyens, top 5, catégories, intégrité du référentiel et classes de distance. Les assertions Spark vérifient aussi la relecture Parquet. Le statut enregistré est PASS. Ce rapport reprend cette exécution sauvegardée du 14 novembre.
 
-## Preuves d'interface à compléter
+## Vérification des preuves d'interface
 
-Docker est arrêté lors de l'actualisation du rapport. Les captures du 6 novembre conservées dans evidence/ montrent l'ancien jeu synthétique. Pour finaliser le rendu DoorDash, joindre les captures actuelles du Master avec deux Workers, du bucket lake, des DAG et stages des parties 2 et 3 et des six partitions Parquet. Les traces JSON et le plan explain fournis permettent de consulter les résultats enregistrés.
+Le cluster a été redémarré le 28 novembre 2026. Le Master affiche deux Workers actifs et quatre cœurs. Le History Server restitue les jobs, DAG et stages des applications DoorDash du 14 novembre. MinIO montre le bucket lake, les six partitions city=Market-1 à city=Market-6 et les fichiers Parquet écrits le 14 novembre. Les huit captures du dossier evidence/ ont été actualisées.
+
+Les mesures restent celles de l'exécution enregistrée du 14 novembre. Les captures du 28 novembre consultent cette exécution et les objets conservés dans MinIO. La date d'une capture et la date d'exécution sont ainsi documentées séparément.
 
 Références du dépôt dans DATASET.md et results/. Source déclarée par le manifeste, DoorDash ETA Prediction v1 sur Kaggle, dharun4772/doordash-eta-prediction. Documentation Apache Spark 3.5.6, Cluster Mode Overview, RDD Programming Guide et Spark SQL Guide. Cahier des charges du projet, sections 3.1 à 3.3.
+
+
+---
+
+# Preuves | Cluster et bucket
+
+Captures réalisées le 28 novembre 2026. Les originaux sont conservés dans evidence/.
+
+Figure 1 - Spark Master, deux Workers ALIVE et quatre cœurs disponibles après redémarrage du cluster.
+
+![Figure 1 - Spark Master, deux Workers ALIVE et quatre cœurs disponibles après redémarrage du cluster.](../evidence/01-spark-master.png)
+
+Figure 2 - Console MinIO, bucket lake accessible. Ce stockage partagé contient également les sorties du jalon 2.
+
+![Figure 2 - Console MinIO, bucket lake accessible. Ce stockage partagé contient également les sorties du jalon 2.](../evidence/02-minio-lake.jpg)
+
+
+---
+
+# Preuves | DAG et stages Spark
+
+History Server, exécution DoorDash du 14 novembre. Application RDD app-20261114105804-0001 et application SQL app-20261114105828-0002.
+
+Figure 3 - Job 0 RDD réussi, deux stages avec quatre tâches chacun. Le shuffle écrit puis relit 1 424 octets.
+
+![Figure 3 - Job 0 RDD réussi, deux stages avec quatre tâches chacun. Le shuffle écrit puis relit 1 424 octets.](../evidence/04-rdd-dag.png)
+
+Figure 4 - Job 0 DataFrame réussi, Scan JSON, WholeStageCodegen et Exchange. Un stage de quatre tâches est visible. Le plan SQL complet englobe plusieurs jobs et les étapes AQE.
+
+![Figure 4 - Job 0 DataFrame réussi, Scan JSON, WholeStageCodegen et Exchange. Un stage de quatre tâches est visible. Le plan SQL complet englobe plusieurs jobs et les étapes AQE.](../evidence/05-dataframe-dag.png)
+
+
+---
+
+# Preuves | Parquet dans MinIO
+
+Sortie batch s3a://lake/silver/orders_history/. Captures du 28 novembre, objets écrits le 14 novembre.
+
+Figure 5 - Les six partitions city=Market-1 à city=Market-6 et le marqueur _SUCCESS sont visibles.
+
+![Figure 5 - Les six partitions city=Market-1 à city=Market-6 et le marqueur _SUCCESS sont visibles.](../evidence/06-minio-partitions.jpg)
+
+Figure 6 - Quatre fichiers Snappy Parquet dans city=Market-1. Les noms et les tailles correspondent à l'inventaire enregistré.
+
+![Figure 6 - Quatre fichiers Snappy Parquet dans city=Market-1. Les noms et les tailles correspondent à l'inventaire enregistré.](../evidence/08-minio-parquet.jpg)

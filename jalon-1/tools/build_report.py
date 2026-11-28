@@ -7,7 +7,7 @@ from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.platypus import (
-    PageBreak, Paragraph, Preformatted, SimpleDocTemplate, Spacer, Table, TableStyle,
+    Image, PageBreak, Paragraph, Preformatted, SimpleDocTemplate, Spacer, Table, TableStyle,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -131,7 +131,7 @@ heading("Stages relevés dans les traces Spark")
 table(["Application", "Identifiant", "Jobs", "Stages terminés"], [[key, metrics[key]['application_id'], metrics[key]['number_of_jobs'], metrics[key]['number_of_completed_stage_attempts']] for key in ('part1', 'part2', 'part3')], [65, 244, 55, 135])
 paragraph("Le premier job RDD a deux stages. Le stage 0 lit les données et prépare le shuffle avec quatre tâches. Le stage 1 lit les partitions redistribuées et termine l'agrégation avec quatre tâches. Les cinq jobs de la partie 2 totalisent huit tentatives de stages terminées.")
 table(["Stage RDD", "Dépendances", "Tâches", "Durée (ms)"], [[r['stage_id'], ', '.join(map(str, r['parents'])) or 'Source', r['tasks'], r['duration_ms']] for r in metrics['part2']['completed_stages']], [100, 160, 90, 149])
-paragraph("Ces tableaux sont issus de results/execution_metrics.json. Le schéma ci-dessus décrit les transformations du code. Les captures Spark UI présentes dans evidence/ datent du 6 novembre et concernent les anciennes données synthétiques. Les captures DAG et stages correspondant aux applications du 14 novembre restent à joindre.", True)
+paragraph("Ces tableaux sont issus de results/execution_metrics.json. Le schéma ci-dessus décrit les transformations du code. Les captures DAG et stages ont été réalisées le 28 novembre dans le History Server, sur les applications DoorDash du 14 novembre. Elles figurent dans les pages de preuves et dans evidence/.", True)
 
 page()
 title("Partie 3 | DataFrames et SQL")
@@ -175,9 +175,39 @@ heading("Lancement et validation")
 code("# Depuis la racine du depot, Docker Desktop demarre\n.\\jalon-1\\run.ps1 -Build")
 paragraph("Le script prépare les données, démarre les services et exécute les parties 1 à 3, la validation et la collecte des preuves. Un accès réseau est nécessaire lors de la première préparation du dataset et de la construction des images. Les versions sont enregistrées dans results/versions.json.")
 paragraph("La validation indépendante Python porte sur les montants, paniers moyens, top 5, catégories, intégrité du référentiel et classes de distance. Les assertions Spark vérifient aussi la relecture Parquet. Le statut enregistré est PASS. Ce rapport reprend cette exécution sauvegardée du 14 novembre.")
-heading("Preuves d'interface à compléter")
-paragraph("Docker est arrêté lors de l'actualisation du rapport. Les captures du 6 novembre conservées dans evidence/ montrent l'ancien jeu synthétique. Pour finaliser le rendu DoorDash, joindre les captures actuelles du Master avec deux Workers, du bucket lake, des DAG et stages des parties 2 et 3 et des six partitions Parquet. Les traces JSON et le plan explain fournis permettent de consulter les résultats enregistrés.")
+heading("Vérification des preuves d'interface")
+paragraph("Le cluster a été redémarré le 28 novembre 2026. Le Master affiche deux Workers actifs et quatre cœurs. Le History Server restitue les jobs, DAG et stages des applications DoorDash du 14 novembre. MinIO montre le bucket lake, les six partitions city=Market-1 à city=Market-6 et les fichiers Parquet écrits le 14 novembre. Les huit captures du dossier evidence/ ont été actualisées.")
+paragraph("Les mesures restent celles de l'exécution enregistrée du 14 novembre. Les captures du 28 novembre consultent cette exécution et les objets conservés dans MinIO. La date d'une capture et la date d'exécution sont ainsi documentées séparément.", True)
 paragraph("Références du dépôt dans DATASET.md et results/. Source déclarée par le manifeste, DoorDash ETA Prediction v1 sur Kaggle, dharun4772/doordash-eta-prediction. Documentation Apache Spark 3.5.6, Cluster Mode Overview, RDD Programming Guide et Spark SQL Guide. Cahier des charges du projet, sections 3.1 à 3.3.", True)
+
+
+def screenshot(filename, caption):
+    picture = Image(str(ROOT / "evidence" / filename))
+    picture.drawHeight = 499 * picture.imageHeight / picture.imageWidth
+    picture.drawWidth = 499
+    story.append(picture)
+    paragraph(caption, small=True)
+    story.append(Spacer(1, 14))
+    markdown.append(f"![{caption}](../evidence/{filename})\n")
+
+
+page()
+title("Preuves | Cluster et bucket")
+paragraph("Captures réalisées le 28 novembre 2026. Les originaux sont conservés dans evidence/.")
+screenshot("01-spark-master.png", "Figure 1 - Spark Master, deux Workers ALIVE et quatre cœurs disponibles après redémarrage du cluster.")
+screenshot("02-minio-lake.jpg", "Figure 2 - Console MinIO, bucket lake accessible. Ce stockage partagé contient également les sorties du jalon 2.")
+
+page()
+title("Preuves | DAG et stages Spark")
+paragraph("History Server, exécution DoorDash du 14 novembre. Application RDD app-20261114105804-0001 et application SQL app-20261114105828-0002.")
+screenshot("04-rdd-dag.png", "Figure 3 - Job 0 RDD réussi, deux stages avec quatre tâches chacun. Le shuffle écrit puis relit 1 424 octets.")
+screenshot("05-dataframe-dag.png", "Figure 4 - Job 0 DataFrame réussi, Scan JSON, WholeStageCodegen et Exchange. Un stage de quatre tâches est visible. Le plan SQL complet englobe plusieurs jobs et les étapes AQE.")
+
+page()
+title("Preuves | Parquet dans MinIO")
+paragraph("Sortie batch s3a://lake/silver/orders_history/. Captures du 28 novembre, objets écrits le 14 novembre.")
+screenshot("06-minio-partitions.jpg", "Figure 5 - Les six partitions city=Market-1 à city=Market-6 et le marqueur _SUCCESS sont visibles.")
+screenshot("08-minio-parquet.jpg", "Figure 6 - Quatre fichiers Snappy Parquet dans city=Market-1. Les noms et les tailles correspondent à l'inventaire enregistré.")
 
 
 def footer(canvas, document):

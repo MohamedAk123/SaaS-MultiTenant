@@ -28,7 +28,7 @@ Les deux dossiers utilisent le même projet Docker Compose `saas-jalon1`, les m�
 
 - Spark Master sur `http://localhost:8080` et History Server sur `http://localhost:18080`.
 - JupyterLab sur `http://localhost:8888/lab` et MinIO sur `http://localhost:9001`. Les identifiants figurent dans le `.env` du jalon actif.
-- Les notebooks, résultats et preuves sont dans les sous-dossiers `notebooks`, `results` et `evidence` de chaque jalon. `jalon-1/report/rapport-jalon1.pdf` et les captures du 6 novembre documentent la première démonstration synthétique.
+- Les notebooks, résultats et preuves sont dans les sous-dossiers `notebooks`, `results` et `evidence` de chaque jalon. `jalon-1/report/rapport-jalon1.pdf` documente l'exécution DoorDash du 14 novembre 2026. Ses captures Spark et MinIO ont été actualisées le 28 novembre et intégrées au PDF. Le binôme est Mohamed Ait kajate et Yasser El Yemni.
 
 Pour rejouer le streaming manuellement, se placer dans `jalon-2` après la préparation. Dans deux terminaux, exécuter les commandes suivantes séparément.
 
