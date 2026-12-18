@@ -1,8 +1,11 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { AccessGraph, Ranking, Trend } from './charts.js';
+import { AccessGraph, EventMix, Ranking, Trend } from './charts.js';
 import { AccessExplanation, EventTrace, WindowComparison } from './demo.js';
+
+import { Brand, Icon, Login, views } from './interface.js';
+import { Relief } from './relief.js';
 
 const number = new Intl.NumberFormat('fr-FR');
 const labels = { ACTION: 'Action', ERROR: 'Erreur', ACCESS: 'Accès' };
@@ -13,6 +16,9 @@ export default function Dashboard() {
   const [ready, setReady] = useState(false);
   const [notice, setNotice] = useState('');
   const [latency, setLatency] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [section, setSection] = useState('activity');
+  const view = views.find(item => item.id === section);
   const pending = useRef(new Map());
   const observed = useRef(new Map());
   const [latestId, setLatestId] = useState('');
@@ -48,8 +54,20 @@ export default function Dashboard() {
     return () => clearInterval(interval);
   }, []);
 
+  useEffect(() => {
+    const readSection = () => {
+      const match = views.find(item => '#' + item.id === window.location.hash);
+      setSection(match?.id ?? 'activity');
+    };
+    readSection();
+    window.addEventListener('hashchange', readSection);
+    return () => window.removeEventListener('hashchange', readSection);
+  }, []);
+
   async function signIn(event) {
     event.preventDefault();
+    if (busy) return;
+    setBusy(true);
     const form = new FormData(event.currentTarget);
     setNotice('');
     try {
@@ -59,6 +77,7 @@ export default function Dashboard() {
       refreshVersion.current++;
       await refresh();
     } catch (error) { setNotice(error.message); }
+    finally { setBusy(false); }
   }
 
   async function publish(kind) {
@@ -88,59 +107,56 @@ export default function Dashboard() {
     setData(null);
   }
 
-  if (!ready) return <main className="login"><p>Chargement…</p></main>;
-  if (!data) return <main className="login">
-    <p className="brand"><span>◈</span> SaaS Multi-Tenant</p>
-    <form onSubmit={signIn}>
-      <h1>Connexion</h1>
-      <p>Consulte les indicateurs de ton espace.</p>
-      <label>Tenant<select name="tenant">{Array.from({ length: 6 }, (_, i) => <option key={i}>tenant-{i + 1}</option>)}</select></label>
-      <label>Mot de passe<input type="password" name="password" required autoComplete="current-password" /></label>
-      <button className="primary">Se connecter</button>
-      {notice && <p role="alert">{notice}</p>}
-    </form>
-  </main>;
+  if (!data) return <Login ready={ready} busy={busy} notice={notice} onSubmit={signIn}/>;
 
   const { historical, activity, graph, alerts } = data;
   const orderWindows = historical.map(row => ({ time: row.window.start, revenue: Number(row.revenue_usd), delivered: row.orders_delivered, created: row.orders_created }));
   const activityWindows = activity.windows.map(row => ({ time: row.start, total: row.total, errors: row.errors }))
     .sort((a,b) => a.time.localeCompare(b.time));
-  const eventMix = Object.entries(labels).map(([kind,label]) => ({ label, count: activity.counts[kind] ?? 0 }));
+  const eventMix = Object.entries(labels).map(([kind,label]) => ({ kind, label, count: activity.counts[kind] ?? 0 }));
   const actions = activity.counts.ACTION ?? 0;
   const errors = activity.counts.ERROR ?? 0;
   const access = activity.counts.ACCESS ?? 0;
   const errorRate = actions + errors + access ? errors / (actions + errors + access) : 0;
   return <>
-    <header><a className="brand" href="/"><span>◈</span> SaaS Multi-Tenant</a><nav aria-label="Sections"><a href="#activity">Activité</a><a href="#orders">Commandes</a><a href="#graph">Graphe</a></nav><button onClick={signOut}>Déconnexion</button></header>
+    <header className="topbar"><div className="bar-inner">
+      <a className="identity" href="#activity" aria-label="Strate · Activité"><Brand/></a>
+      <nav className="view-tabs" aria-label="Analyses" style={{ '--tab-index': views.indexOf(view), '--tab-count': views.length }}>{views.map(item => <a key={item.id} href={'#' + item.id} aria-current={section === item.id ? 'page' : undefined}><Icon name={item.id} size={16}/>{item.label}</a>)}</nav>
+      <div className="account"><span className="tenant-label"><Icon name="layers" size={16}/>{data.tenant}</span><button className="exit" onClick={signOut} aria-label="Déconnexion" title="Déconnexion"><Icon name="logout" size={17}/></button></div>
+    </div></header>
     <main className="workspace">
-      <div className="intro"><div><p className="eyebrow">{data.tenant} · {data.market}</p><h1>Observatoire des commandes</h1></div><span className="status">{activity.updatedAt ? `Dernier calcul · ${clock(activity.updatedAt)} UTC` : 'En attente du premier calcul'}</span></div>
-      <section id="activity">
-        <h2>Activité de l’application</h2>
-        <div className="cards"><Metric label="Actions" value={actions}/><Metric label="Accès aux ressources" value={access}/><Metric label="Erreurs" value={errors}/><Metric label="Part des erreurs" value={new Intl.NumberFormat('fr-FR', {style:'percent', maximumFractionDigits:1}).format(errorRate)}/></div>
+      <div className="view-hero">
+        <Relief variant="banner"/>
+        <div className="hero-content" key={section}><p className="kicker"><i className="signal"/>{data.tenant} <span>/</span> {data.market}</p><h1>{view.title}</h1><p>{view.description}</p></div>
+      </div>
+      {notice && <p className="form-error" role="alert">{notice}</p>}
+      <section hidden={section !== 'activity'} aria-label="Activité">
+        <div className="section-heading"><h2>Vue d’ensemble</h2><span className="update-time"><Icon name="time" size={15}/>{activity.updatedAt ? `Dernier calcul · ${clock(activity.updatedAt)} UTC` : 'En attente du premier calcul'}</span></div>
+        <div className="cards"><Metric icon="activity" label="Actions" value={actions}/><Metric icon="shield" label="Accès aux ressources" value={access}/><Metric icon="alert" label="Erreurs" value={errors}/><Metric icon="ratio" label="Part des erreurs" value={new Intl.NumberFormat('fr-FR', {style:'percent', maximumFractionDigits:1}).format(errorRate)}/></div>
         <div className="active-charts">
           <Trend title="Activité et erreurs" unit="Événements" rows={activityWindows} series={[{key:'total', label:'Total'}, {key:'errors', label:'Erreurs'}]}/>
-          <Ranking title="Répartition des événements" rows={eventMix} name={row => row.label} value={row => row.count}/>
+          <EventMix rows={eventMix}/>
         </div>
         <div className="panel">
           <div className="panelhead"><h3>Événements récents</h3><div className="buttons">{Object.entries(labels).map(([kind, label]) => <button key={kind} onClick={() => publish(kind)}>Simuler {label.toLowerCase()}</button>)}</div></div>
-          <p className="muted" role="status">{notice || (waiting ? 'Événement enregistré. En attente du calcul Spark…' : latency !== null ? `Visible après ${(latency/1000).toFixed(2)} s depuis l’enregistrement.` : 'La vue se rafraîchit toutes les trois secondes.')}</p>
-          {activity.events.length ? <div className="scroll"><table><thead><tr><th>Heure UTC</th><th>Type</th><th>Ressource</th></tr></thead><tbody>{activity.events.slice(0,8).map(row => <tr key={row.id}><td>{clock(row.eventTime)}</td><td>{labels[row.kind]}</td><td>{row.resource}</td></tr>)}</tbody></table></div> : <p className="empty">Les événements traités par Spark apparaîtront ici.</p>}
+          <p className="muted" role="status">{waiting ? 'Événement enregistré. En attente du calcul Spark…' : latency !== null ? `Visible après ${(latency/1000).toFixed(2)} s depuis l’enregistrement.` : 'La vue se rafraîchit toutes les trois secondes.'}</p>
+          {activity.events.length ? <div className="scroll"><table><thead><tr><th>Heure UTC</th><th>Type</th><th>Ressource</th></tr></thead><tbody>{activity.events.slice(0,8).map(row => <tr key={row.id}><td>{clock(row.eventTime)}</td><td><span className="event-tag" data-kind={row.kind}>{labels[row.kind]}</span></td><td>{row.resource}</td></tr>)}</tbody></table></div> : <p className="empty">Les événements traités par Spark apparaîtront ici.</p>}
         </div>
         <EventTrace key={latestId} trace={data.trace} events={activity.events} observed={observed.current} latestId={latestId}/>
       </section>
-      <section id="orders"><h2>Commandes · historique DoorDash</h2>
+      <section hidden={section !== 'orders'} aria-label="Commandes"><div className="section-heading"><h2>Indicateurs de commandes</h2><span className="update-time">Historique DoorDash</span></div>
         <div className="paired-charts">
           <Trend title="Chiffre d’affaires" unit="USD" rows={orderWindows} series={[{key:'revenue', label:'Chiffre d’affaires'}]}/>
           <Trend title="Volume de commandes" unit="Commandes" rows={orderWindows} series={[{key:'delivered', label:'Livrées'}, {key:'created', label:'Créées'}]}/>
         </div>
         <WindowComparison rows={orderWindows}/>
       </section>
-      <section id="graph"><h2>Graphe des accès</h2>
-        {graph && <div className="cards"><Metric label="Sommets" value={graph.vertices}/><Metric label="Arêtes" value={graph.edges}/><Metric label="Ressources" value={graph.resources}/><Metric label="Alertes de simulation" value={alerts.length}/></div>}
+      <section hidden={section !== 'graph'} aria-label="Graphe des accès"><div className="section-heading"><h2>Structure des accès</h2><span className="update-time">Simulation GraphFrames</span></div>
+        {graph && <div className="cards"><Metric icon="graph" label="Sommets" value={graph.vertices}/><Metric icon="activity" label="Arêtes" value={graph.edges}/><Metric icon="layers" label="Ressources" value={graph.resources}/><Metric icon="alert" label="Alertes de simulation" value={alerts.length}/></div>}
         <div className="panel"><h3>Alertes à examiner</h3>{alerts.length ? <ul>{alerts.slice(0,8).map(row => <li key={row.id}><code>{row.id}</code> · {row.rule}</li>)}</ul> : <p className="empty">Aucune alerte pour ce tenant.</p>}</div>
         <div className="active-charts">
           <AccessGraph graph={data.accessGraph}/>
-          <Ranking title="Sommets les plus centraux · PageRank" rows={data.rankings} name={row => row.id.replace(data.tenant + ':','')} value={row => row.pagerank} color="#4266af"/>
+          <Ranking title="Sommets les plus centraux · PageRank" rows={data.rankings} name={row => row.id.replace(data.tenant + ':','')} value={row => row.pagerank} color="#6654cc"/>
         </div>
         <AccessExplanation graph={data.accessGraph}/>
       </section>
@@ -148,6 +164,6 @@ export default function Dashboard() {
   </>;
 }
 
-function Metric({ label, value }) {
-  return <article className="metric"><span>{label}</span><strong>{typeof value === 'number' ? number.format(value) : value}</strong></article>;
+function Metric({ icon, label, value }) {
+  return <article className="metric"><div className="metric-label"><span>{label}</span><i><Icon name={icon} size={18}/></i></div><strong key={value}>{typeof value === 'number' ? number.format(value) : value}</strong></article>;
 }

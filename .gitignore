@@ -20,3 +20,5 @@
 node_modules/
 .next/
 /jalon-2/results/live-dashboard.json
+**/__pycache__/
+**/.ipynb_checkpoints/

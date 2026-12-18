@@ -1,8 +1,4 @@
 $ mc ls --recursive local/lake/
-minio-client.exe: Configuration written to `C:\Users\simo9\minio-client\config.json`. Please update your access credentials.
-minio-client.exe: Successfully created `C:\Users\simo9\minio-client\share`.
-minio-client.exe: Initialized share uploads `C:\Users\simo9\minio-client\share\uploads.json` file.
-minio-client.exe: Initialized share downloads `C:\Users\simo9\minio-client\share\downloads.json` file.
 [2026-11-14 10:56:16 +00] 1.5KiB STANDARD bronze/history/generation_manifest.json
 [2026-11-14 10:56:16 +00]  24MiB STANDARD bronze/history/orders_history.jsonl
 [2026-11-14 11:00:32 +00]   227B STANDARD bronze/orders_raw/run-kaggle-01/_spark_metadata/0

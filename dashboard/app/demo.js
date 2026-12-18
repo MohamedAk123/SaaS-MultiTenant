@@ -26,7 +26,7 @@ export function WindowComparison({ rows }) {
       <label>Référence<select value={a.time} onChange={e => setReference(e.target.value)}>{rows.map(row => <option key={row.time} value={row.time}>{windowLabel(row.time)}</option>)}</select></label>
       <label>Fenêtre comparée<select value={b.time} onChange={e => setCurrent(e.target.value)}>{rows.map(row => <option key={row.time} value={row.time}>{windowLabel(row.time)}</option>)}</select></label>
     </div>
-    <div className="comparison">
+    <div className="comparison" key={a.time + b.time}>
       <div><span>Chiffre d’affaires</span><strong className={direction}>{signedMoney.format(delta.revenue)}</strong><small>{money.format(a.revenue)} → {money.format(b.revenue)} · {delta.percent === null ? 'Variation relative indisponible (base nulle)' : percent.format(delta.percent)}</small></div>
       <div><span>Commandes livrées</span><strong>{signedNumber.format(delta.delivered)}</strong><small>{a.delivered} → {b.delivered}</small></div>
       <div><span>Commandes créées</span><strong>{signedNumber.format(delta.created)}</strong><small>{a.created} → {b.created}</small></div>
@@ -70,7 +70,7 @@ export function AccessExplanation({ graph }) {
     <label className="trace-choice">Restaurant<select value={resource.id} onChange={e => setSelected(e.target.value)}>
       {resources.map(node => <option value={node.id} key={node.id}>{node.label}</option>)}
     </select></label>
-    <div className="access-path"><b>{user.label}</b><span aria-hidden="true">→</span><div>{roles.length ? roles.map(role => <span key={role.id}>{role.label}</span>) : 'Aucun rôle autorisant cet accès'}</div><span aria-hidden="true">→</span><b>{resource.label}</b></div>
+    <div className="access-path" key={resource.id}><b>{user.label}</b><span aria-hidden="true">→</span><div>{roles.length ? roles.map(role => <span key={role.id}>{role.label}</span>) : 'Aucun rôle autorisant cet accès'}</div><span aria-hidden="true">→</span><b>{resource.label}</b></div>
     <p className="muted" aria-live="polite">{roles.length ? `${roles.length} chemin${roles.length === 1 ? '' : 's'} HAS_ROLE → CAN_ACCESS dans le sous-graphe.` : 'Aucun chemin HAS_ROLE → CAN_ACCESS dans le sous-graphe.'}</p>
   </article>;
 }

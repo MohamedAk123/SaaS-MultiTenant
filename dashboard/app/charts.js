@@ -1,10 +1,10 @@
 'use client';
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 
 const compact = new Intl.NumberFormat('fr-FR', { notation: 'compact', maximumFractionDigits: 1 });
 const decimal = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 4 });
 const currency = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'USD' });
-const colors = ['#187758', '#bb4a23', '#4266af'];
+const colors = ['#6654cc', '#c35b41', '#157f81'];
 const minute = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' });
 const dateTime = new Intl.DateTimeFormat('fr-FR', { day:'numeric', month:'short', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' });
 
@@ -20,6 +20,17 @@ function formatWindow(value, detailed = false) {
 
 export function Trend({ title, unit, rows, series }) {
   const id = useId();
+  const plot = useRef(null);
+  const [width, setWidth] = useState(612);
+  const hasRows = rows.length > 0;
+  useEffect(() => {
+    if (!plot.current) return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry.contentRect.width > 0) setWidth(Math.min(612, Math.round(entry.contentRect.width)));
+    });
+    observer.observe(plot.current);
+    return () => observer.disconnect();
+  }, [hasRows]);
   const [selection, select] = useState(null);
   const active = Math.max(0, rows.findIndex(row => row.time === selection));
   const valueLabel = unit === 'USD' ? value => currency.format(value) : value => decimal.format(value);
@@ -29,7 +40,8 @@ export function Trend({ title, unit, rows, series }) {
   const ceiling = tick * 4;
   const firstTime = rows.length ? timestamp(rows[0].time) : 0;
   const span = rows.length ? timestamp(rows.at(-1).time) - firstTime : 0;
-  const x = index => rows.length === 1 ? 325 : 56 + 539 * (span > 0 ? (timestamp(rows[index].time) - firstTime) / span : index / (rows.length - 1));
+  const leftEdge = 48, rightEdge = width - 20;
+  const x = index => rows.length === 1 ? (leftEdge + rightEdge) / 2 : leftEdge + (rightEdge - leftEdge) * (span > 0 ? (timestamp(rows[index].time) - firstTime) / span : index / (rows.length - 1));
   const y = value => 172 - 147 * value / ceiling;
   const shown = rows.reduce((indices, _, i) => {
     if (!indices.length || x(i) - x(indices.at(-1)) >= 76) indices.push(i);
@@ -38,21 +50,23 @@ export function Trend({ title, unit, rows, series }) {
   return <article className="panel chart-panel">
     <div className="chart-heading"><h3>{title}</h3><span>{unit} · UTC</span></div>
     {rows.length === 0 ? <p className="empty">Aucune fenêtre disponible.</p> : <>
-      <div className="chart-scroll"><svg className="trend" viewBox="0 0 612 204" role="img" aria-labelledby={id}>
+      <div className="chart-scroll" ref={plot}><svg className="trend" viewBox={`0 0 ${width} 204`} role="img" aria-labelledby={id}>
         <title id={id}>{title} par fenêtre de dix minutes</title>
+        <defs><linearGradient id={id + '-area'} x2="0" y2="1"><stop stopColor={colors[0]} stopOpacity=".24"/><stop offset="1" stopColor={colors[0]} stopOpacity="0"/></linearGradient></defs>
+        <polygon fill={`url(#${id}-area)`} points={`${x(0)},172 ${rows.map((r,j) => `${x(j)},${y(r[series[0].key])}`).join(' ')} ${x(rows.length-1)},172`}/>
         {[0,1,2,3,4].map(i => <g key={i}>
-          <line className="gridline" x1="56" x2="595" y1={y(i*tick)} y2={y(i*tick)} />
-          <text className="axis" x="47" y={y(i*tick)+4} textAnchor="end">{compact.format(i*tick)}</text>
+          <line className="gridline" x1={leftEdge} x2={rightEdge} y1={y(i*tick)} y2={y(i*tick)} />
+          <text className="axis" x={leftEdge - 8} y={y(i*tick)+4} textAnchor="end">{compact.format(i*tick)}</text>
         </g>)}
         <line x1={x(active)} x2={x(active)} y1="22" y2="172" stroke="#9baca8" strokeDasharray="3 4" />
         {series.map(({key}, i) => <g key={key} stroke={colors[i]} fill={colors[i]}>
-          <polyline fill="none" strokeWidth="3" strokeLinejoin="round" strokeLinecap="round" points={rows.map((r,j) => `${x(j)},${y(r[key])}`).join(' ')} />
+          <polyline pathLength="1" fill="none" strokeWidth="3" strokeLinejoin="round" strokeLinecap="round" points={rows.map((r,j) => `${x(j)},${y(r[key])}`).join(' ')} />
           {rows.map((r,j) => <circle key={r.time} cx={x(j)} cy={y(r[key])} r={j === active ? 5 : 3} stroke="white" strokeWidth="1.5" />)}
         </g>)}
         {shown.map(i => <text key={i} className="axis" x={x(i)} y="193" textAnchor="middle">{formatWindow(rows[i].time)}</text>)}
         {rows.map((row,i) => {
-          const left = i === 0 ? 47 : (x(i-1)+x(i))/2;
-          const right = i === rows.length-1 ? 608 : (x(i)+x(i+1))/2;
+          const left = i === 0 ? leftEdge - 6 : (x(i-1)+x(i))/2;
+          const right = i === rows.length-1 ? rightEdge + 6 : (x(i)+x(i+1))/2;
           return <rect className="chart-hit" key={row.time} x={left} y="17" width={right-left} height="161" fill="transparent"
             onPointerEnter={() => select(row.time)} onClick={() => select(row.time)} />;
         })}
@@ -64,6 +78,22 @@ export function Trend({ title, unit, rows, series }) {
         <div className="chart-values">{series.map((s,i) => <span key={s.key}><i style={{background:colors[i]}} />{s.label} <b>{valueLabel(rows[active][s.key])}</b></span>)}</div>
       </div>
     </>}
+  </article>;
+}
+
+export function EventMix({ rows }) {
+  const total = rows.reduce((sum, row) => sum + row.count, 0);
+  const palette = { ACTION: colors[0], ERROR: colors[1], ACCESS: colors[2] };
+  let end = 0;
+  const segments = rows.map(row => {
+    const start = end;
+    end += total ? row.count / total * 100 : 0;
+    return `${palette[row.kind]} ${start}% ${end}%`;
+  });
+  return <article className="panel mix-panel"><h3>Répartition des événements</h3>
+    <div className="mix-body"><div className="donut" style={{ background: total ? `conic-gradient(${segments.join(',')})` : 'var(--line)' }}>
+      <div><strong>{compact.format(total)}</strong><span>Total</span></div>
+    </div><ul className="mix-legend">{rows.map(row => <li key={row.kind}><i style={{background:palette[row.kind]}}/>{row.label}<b>{decimal.format(row.count)}</b></li>)}</ul></div>
   </article>;
 }
 

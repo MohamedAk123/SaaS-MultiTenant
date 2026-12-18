@@ -20,7 +20,7 @@ Le tableau présente les fenêtres de commandes, les compteurs d’activité, le
 |---|---|---|
 | [`jalon-1/`](jalon-1/) | Parties 1 à 3, cluster, batch RDD et Spark SQL | `.\jalon-1\run.ps1 -Build` |
 | [`jalon-2/`](jalon-2/) | Parties 4 à 6, streaming Kafka, Delta Lake, GraphFrames et GraphX | `.\jalon-2\run.ps1 -Build` |
-| [`report/`](report/) | Rapport commun aux six parties | [Consulter le PDF](report/rapport-projet.pdf) |
+| [`report/`](report/) | Rapport commun aux six parties (8 pages) et annexe des captures | [Rapport](report/rapport-projet.pdf), [annexe des preuves](report/annexe-preuves.pdf) |
 
 Démarrer Docker Desktop avant de lancer un script. Chaque jalon peut préparer ses données et démarrer ses services depuis son propre dossier. Après la première construction des images, retirer `-Build`. Le jalon 2 prépare ses données sans relancer les analyses batch du jalon 1. Son option `-SkipBatch` réutilise un historique déjà préparé dans `jalon-2/data/`.
 
@@ -48,4 +48,45 @@ Les preuves Kafka et Delta se trouvent dans `jalon-2/results/jalon2/`. La compar
 5. Montrer un motif GraphFrames, les degrés comparés et PageRank (2 min).
 6. Présenter les limites des données et des mesures (1 min).
 
-Les sorties à remettre se trouvent dans `jalon-2/evidence/` : inventaire `mc-ls-recursive.txt`, groupes Kafka et extraits console. Dans Spark History, consulter les applications batch et leurs DAG. Les captures d’interface à joindre doivent correspondre à l’exécution Kaggle. Renseigner les noms du binôme sur le rapport.
+Les captures et preuves obligatoires sont réunies dans [`report/annexe-preuves.pdf`](report/annexe-preuves.pdf) ; leurs fichiers sources sont dans `jalon-1/evidence/`, `jalon-2/evidence/` et les dossiers `results/`. La correspondance entre chaque exigence du cahier des charges et sa preuve figure dans [CONFORMITE.md](CONFORMITE.md).
+
+## Versions et dépendances
+
+| Composant | Version |
+|---|---|
+| Apache Spark (Master + 2 Workers, standalone) | 3.5.6, image `apache/spark:3.5.6-python3` |
+| Scala / Python / Java | 2.12 / 3.8.10 / OpenJDK 11.0.27 (image Spark) |
+| Kafka (mode KRaft, 1 broker) | 3.9.1, topic `orders` à 3 partitions |
+| Connecteur Spark–Kafka | `spark-sql-kafka-0-10_2.12:3.5.6`, `kafka-clients:3.4.1` |
+| Delta Lake | `delta-spark_2.12:3.3.2` |
+| GraphFrames | `graphframes-0.8.4-spark3.5-s_2.12` |
+| Stockage S3A / MinIO | `hadoop-aws:3.3.4`, `aws-java-sdk-bundle:1.12.262`, MinIO RELEASE.2025-04-22T22-12-26Z |
+| Tableau de bord | Next.js 16.4.6, PostgreSQL 16, KafkaJS 2.2.4 |
+
+Les JAR sont téléchargés dans l’image par `jalon-*/docker/spark/Dockerfile` ; aucun `--packages` n’est nécessaire au lancement.
+
+### Ajout de GraphFrames
+
+Le JAR `graphframes-0.8.4-spark3.5-s_2.12.jar` (dépôt spark-packages) est copié dans `/opt/spark/jars/`, donc disponible pour le Driver et les Executors. Le même JAR est ajouté au `PYTHONPATH`, ce qui rend `from graphframes import GraphFrame` importable en PySpark. Sans l’image, l’équivalent est `--packages graphframes:graphframes:0.8.4-spark3.5-s_2.12`.
+
+```powershell
+docker compose exec -T jupyter python3 src/part6_graphframes.py
+```
+
+### Lancement du code GraphX (Scala)
+
+`jalon-2/tools/run_graphx.sh` compile `src/GraphAnalysis.scala` avec le compilateur Scala 2.12 livré avec Spark, empaquette les classes en `artifacts/graphx.jar`, puis lance `spark-submit --class GraphAnalysis --master spark://spark-master:7077`. Le programme lit les exports Parquet de GraphFrames, construit un `Graph(verticesRDD, edgesRDD)` par tenant et calcule `degrees`, `connectedComponents` et `pageRank`.
+
+```powershell
+docker compose exec -T jupyter sh tools/run_graphx.sh
+docker compose exec -T jupyter python3 src/validate_graphs.py
+```
+
+### Régénérer les documents
+
+```powershell
+python jalon-2/tools/build_full_report.py
+python jalon-2/tools/build_annex.py
+```
+
+Ces scripts demandent `reportlab` sur le poste et relisent uniquement les résultats enregistrés.
