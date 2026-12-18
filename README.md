@@ -22,7 +22,7 @@ Le tableau présente les fenêtres de commandes, les compteurs d’activité, le
 | [`jalon-2/`](jalon-2/) | Parties 4 à 6, streaming Kafka, Delta Lake, GraphFrames et GraphX | `.\jalon-2\run.ps1 -Build` |
 | [`report/`](report/) | Rapport commun aux six parties (8 pages) et annexe des captures | [Rapport](report/rapport-projet.pdf), [annexe des preuves](report/annexe-preuves.pdf) |
 
-Démarrer Docker Desktop avant de lancer un script. Chaque jalon peut préparer ses données et démarrer ses services depuis son propre dossier. Après la première construction des images, retirer `-Build`. Le jalon 2 prépare ses données sans relancer les analyses batch du jalon 1. Son option `-SkipBatch` réutilise un historique déjà préparé dans `jalon-2/data/`.
+Démarrer Docker Desktop avant de lancer un script. Au premier lancement, les scripts génèrent les fichiers `.env` locaux avec des secrets aléatoires, et la préparation télécharge le CSV Kaggle puis vérifie son SHA-256 ([détails](DATASET.md)) ; aucune donnée source n’est versionnée. Chaque jalon peut préparer ses données et démarrer ses services depuis son propre dossier. Après la première construction des images, retirer `-Build`. Le jalon 2 prépare ses données sans relancer les analyses batch du jalon 1. Son option `-SkipBatch` réutilise un historique déjà préparé dans `jalon-2/data/`.
 
 Les deux dossiers utilisent le même projet Docker Compose `saas-jalon1`, les mêmes volumes et les mêmes ports. Lancer un seul jalon à la fois. Le lancement d’un jalon rattache le cluster à son dossier. Sur un poste déjà initialisé, utiliser les mêmes identifiants MinIO dans les deux fichiers `.env` locaux pour accéder au volume existant.
 
@@ -41,12 +41,15 @@ Les preuves Kafka et Delta se trouvent dans `jalon-2/results/jalon2/`. La compar
 
 ## Préparer la soutenance
 
-1. Présenter le dataset DoorDash et les champs adaptés (1 min).
-2. Montrer les deux workers et le DAG RDD (1 min).
-3. Expliquer Bronze, Silver et Gold, le watermark et la reprise sur checkpoint (3 min).
-4. Déclencher une activité dans Next.js et vérifier sa propagation et son tenant (2 min).
-5. Montrer un motif GraphFrames, les degrés comparés et PageRank (2 min).
-6. Présenter les limites des données et des mesures (1 min).
+Le déroulé suit l’ordre du flux de données, en cinq étapes, pour environ 10 minutes.
+
+1. **Contexte** : problème, architecture et dataset DoorDash avec ses champs adaptés (1 min 30).
+2. **Batch, parties 1 à 3** : les deux workers, le DAG RDD, la comparaison RDD, DataFrame et Spark SQL (1 min 30).
+3. **Streaming, parties 4 et 5** : Bronze, Silver et Gold, le watermark et la reprise sur checkpoint (2 min 30).
+4. **Graphes, partie 6** : un motif GraphFrames, les degrés comparés avec GraphX et l’isolation des tenants (1 min 30).
+5. **Restitution** : déclencher une activité dans Next.js et vérifier sa propagation et son tenant, puis les limites des données et des mesures, et la conclusion (3 min).
+
+En cas d’incident Docker pendant la démonstration, s’appuyer sur les captures de l’annexe.
 
 Les captures et preuves obligatoires sont réunies dans [`report/annexe-preuves.pdf`](report/annexe-preuves.pdf) ; leurs fichiers sources sont dans `jalon-1/evidence/`, `jalon-2/evidence/` et les dossiers `results/`. La correspondance entre chaque exigence du cahier des charges et sa preuve figure dans [CONFORMITE.md](CONFORMITE.md).
 
@@ -56,7 +59,7 @@ Les captures et preuves obligatoires sont réunies dans [`report/annexe-preuves.
 |---|---|
 | Apache Spark (Master + 2 Workers, standalone) | 3.5.6, image `apache/spark:3.5.6-python3` |
 | Scala / Python / Java | 2.12 / 3.8.10 / OpenJDK 11.0.27 (image Spark) |
-| Kafka (mode KRaft, 1 broker) | 3.9.1, topic `orders` à 3 partitions |
+| Kafka (mode KRaft, 1 broker) | 3.9.1, topics `orders` (rejeu DoorDash) et `saas-events` (outbox du tableau de bord), 3 partitions chacun |
 | Connecteur Spark–Kafka | `spark-sql-kafka-0-10_2.12:3.5.6`, `kafka-clients:3.4.1` |
 | Delta Lake | `delta-spark_2.12:3.3.2` |
 | GraphFrames | `graphframes-0.8.4-spark3.5-s_2.12` |
